@@ -3,11 +3,16 @@
 // Configurable resource limits. Uploaded images never leave the browser.
 const LIMITS = Object.freeze({ maxFileMB: 20, maxSourcePixels: 40000000, maxWorkingPixels: 20000000, maxWorkingSide: 6000, printDPI: 120 });
 const PAPERS = { A4: [210, 297], A3: [297, 420], Carta: [215.9, 279.4] };
+// Busca un elemento HTML por su identificador.
 const $ = id => document.getElementById(id);
 const state = { image: null, url: null, name: '', originalWidth: 0, originalHeight: 0, n: 3, selected: 0, busy: false, loadVersion: 0 };
+// Formatea números con convenciones regionales españolas.
 const format = value => value.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+// Espera al siguiente fotograma antes de continuar el procesamiento.
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+// Muestra un mensaje de estado y aplica el estilo de error si corresponde.
 function notify(message, error = false) { $('status').textContent = message; $('status').classList.toggle('error', error); }
+// Actualiza la disponibilidad de controles según el estado de la imagen.
 function syncImageControls() {
   const ready = !!state.image && state.image.width > 0 && state.image.height > 0;
   $('download').disabled = !ready || state.busy;
@@ -17,6 +22,7 @@ function syncImageControls() {
 }
 
 // One physical coordinate system, in millimetres, for assembly, preview and PDF.
+// Calcula las dimensiones del póster, las hojas y la imagen a partir de los ajustes.
 function geometry() {
   const [pw, ph] = PAPERS[$('paper').value];
   const margin = Number($('margin').value);
@@ -34,6 +40,7 @@ function geometry() {
   }
   return g;
 }
+// Libera la imagen actual, sus recursos gráficos y su URL temporal.
 function releaseImage() {
   if (state.image && typeof state.image.close === 'function') state.image.close();
   if (state.image instanceof HTMLCanvasElement) { state.image.width = 0; state.image.height = 0; }
@@ -42,6 +49,7 @@ function releaseImage() {
   state.url = null;
   $('thumbnail').removeAttribute('src');
 }
+// Decodifica un archivo de imagen usando el decodificador disponible en el navegador.
 async function decodeImage(file, url) {
   if (typeof createImageBitmap === 'function') {
     try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
@@ -54,6 +62,7 @@ async function decodeImage(file, url) {
     image.src = url;
   });
 }
+// Valida, procesa y carga la imagen elegida por la persona usuaria.
 async function loadFile(file) {
   if (!file || state.busy) return;
   const version = ++state.loadVersion;
@@ -94,6 +103,7 @@ async function loadFile(file) {
     $('file').value = '';
   }
 }
+// Elimina la imagen cargada y restablece la interfaz.
 function removeImage() {
   if (state.busy) return;
   ++state.loadVersion;
@@ -104,15 +114,18 @@ function removeImage() {
   for (const id of ['poster-preview', 'page-preview', 'zoom-canvas']) { $(id).width = 1; $(id).height = 1; }
   update(); notify('Imagen eliminada. Puedes elegir otra.');
 }
+// Dibuja la imagen completa en el contexto y la posición calculados.
 function drawGlobalImage(ctx, g) {
   ctx.drawImage(state.image, g.imageX, g.imageY, g.imageWidth, g.imageHeight);
 }
+// Ajusta la resolución del lienzo y devuelve la escala aplicada.
 function sizeCanvas(canvas, width, height, maxSide) {
   const scale = maxSide / Math.max(width, height);
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   return [canvas.width / width, canvas.height / height];
 }
+// Dibuja una vista general del póster con la cuadrícula y sus números.
 function drawPoster(canvas, g, maxSide = 1000) {
   const [sx, sy] = sizeCanvas(canvas, g.width, g.height, maxSide);
   const ctx = canvas.getContext('2d');
@@ -138,6 +151,7 @@ function drawPoster(canvas, g, maxSide = 1000) {
 }
 // Every page samples the same scaled image, with an origin that advances by
 // useful paper area minus overlap. Clipping does not rescale individual tiles.
+// Dibuja en el lienzo una hoja del póster con márgenes, marcas y numeración.
 function drawPage(canvas, g, index, maxSide) {
   const [sx, sy] = sizeCanvas(canvas, g.pw, g.ph, maxSide);
   const ctx = canvas.getContext('2d');
@@ -166,6 +180,7 @@ function drawPage(canvas, g, index, maxSide) {
     ctx.fillStyle = '#14213d'; ctx.fillText(label, g.pw - 3, g.ph - 4.5);
   }
 }
+// Selecciona una hoja y actualiza sus vistas previa y de detalle.
 function selectPage(index) {
   state.selected = index;
   const g = geometry();
@@ -175,6 +190,7 @@ function selectPage(index) {
   $('single-label').textContent = `Hoja ${index + 1} · fila ${Math.floor(index / g.n) + 1}, columna ${index % g.n + 1}`;
   [...$('page-picker').children].forEach((button, i) => { button.classList.toggle('active', i === index); button.setAttribute('aria-pressed', i === index); });
 }
+// Sincroniza resúmenes, controles, cuadrícula y vistas previas con los ajustes.
 function update() {
   // Download readiness must not depend on successful preview rendering.
   syncImageControls();
@@ -212,6 +228,7 @@ function update() {
   }
   return true;
 }
+// Crea la portada del PDF con una miniatura y las instrucciones de montaje.
 function drawCover(canvas, g, maxSide) {
   const [sx, sy] = sizeCanvas(canvas, g.pw, g.ph, maxSide);
   const ctx = canvas.getContext('2d'); ctx.setTransform(sx, 0, 0, sy, 0, 0);
@@ -241,18 +258,21 @@ function drawCover(canvas, g, maxSide) {
   ];
   for (const line of lines) { ctx.fillText(line, 15, y, g.pw - 30); y += 7; }
 }
+// Convierte el contenido de un lienzo en bytes JPEG para el PDF.
 function canvasJPEG(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(async blob => {
     if (!blob) { reject(new Error('No se pudo convertir una página. Reduce el tamaño de la imagen.')); return; }
     try { resolve(new Uint8Array(await blob.arrayBuffer())); } catch (error) { reject(error); }
   }, 'image/jpeg', .95));
 }
+// Inicia la descarga local de un archivo y libera su URL temporal.
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a'); link.href = url; link.download = filename;
   document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+// Genera el PDF hoja por hoja, muestra el progreso e inicia su descarga.
 async function generatePDF() {
   if (!state.image || state.busy) return;
   state.busy = true;
@@ -284,12 +304,14 @@ async function generatePDF() {
 }
 
 // Local SVG artwork avoids external image requests. These are clearly marked examples.
+// Genera una ilustración SVG de demostración con la paleta indicada.
 function scene(type = 0) {
   const palettes = [ ['#e9d9bf','#7e9ba3','#36555a','#213d40'], ['#f8d9b4','#d79b72','#b26a53','#75504a'], ['#e1e8d9','#8aa88c','#4d7862','#254e44'] ];
   const [sky, far, middle, front] = palettes[type];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 750"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="#f6ead7"/></linearGradient><linearGradient id="w" x2="0" y2="1"><stop stop-color="${middle}"/><stop offset="1" stop-color="${front}"/></linearGradient><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope=".075"/></feComponentTransfer><feBlend in="SourceGraphic" mode="multiply"/></filter></defs><g filter="url(#grain)"><path fill="url(#s)" d="M0 0h900v750H0z"/><circle cx="680" cy="153" r="61" fill="#fff2d6"/><path fill="${far}" d="M0 410 165 173 285 318 447 105 608 343 736 233 900 397V750H0z"/><path fill="#f5f0df" opacity=".7" d="m447 105-98 144 66-29 34 20 28-28 45 28zM165 173l-57 82 43-13 27 27 32-21z"/><path fill="${middle}" d="M0 409 130 345 258 453 401 338 562 460 755 332 900 408v342H0z"/><path fill="url(#w)" d="M0 505q260-73 470-1t430-5v251H0z"/><path fill="#b9caca" opacity=".22" d="M194 539h509l-75 11H276zm56 41h371l-21 9H290zm96 38h220l-22 7H350z"/><path fill="${front}" d="M0 409q95 58 152 193l106 148H0zM900 365q-113 44-173 204l-43 181h216z"/><g fill="${front}"><path d="m43 288-32 93h21l-29 66h29l-32 64h85l-30-64h23l-27-66h20zM828 225l-37 116h22l-34 72h26l-32 83h112l-41-83h27l-29-72h21zM113 366l-25 82h18l-25 56h71l-24-56h16zM773 350l-24 74h16l-24 67h76l-25-67h18z"/></g></g></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+// Construye una cuadrícula demostrativa de la imagen recibida.
 function makeDemo(element, n, image) {
   element.style.setProperty('--n', n);
   for (let i = 0; i < n * n; i++) {
@@ -353,6 +375,7 @@ for (const id of ['privacy', 'contact']) $(id).addEventListener('click', () => {
   $('info-text').textContent = id === 'privacy' ? 'Tus archivos se procesan exclusivamente en este navegador. No se suben a servicios externos, no utilizamos *****ítica y no guardamos imágenes ni datos personales. Esta información técnica no sustituye una política legal de un futuro responsable del sitio.' : 'Aún no hay un canal de contacto publicado. Esta sección es provisional y deberá completarse con datos reales del responsable antes de publicar el servicio.';
   $('info-dialog').showModal();
 });
+// Actualiza el texto de la hora mostrado en la página.
 function showTime() { $('currentTime').textContent = new Date().toUTCString(); }
 showTime(); setInterval(showTime, 1000); $('year').textContent = new Date().getFullYear();
 window.addEventListener('pagehide', () => { ++state.loadVersion; releaseImage(); });
